@@ -28,6 +28,8 @@ public interface IOrderWorkflowService
     Task<ApiResponse<OrderDetailViewModel>> RecordTrialResultAsync(Guid id, TrialResultViewModel vm, CancellationToken ct = default);
 
     Task<ApiResponse<object>> AssignStageAsync(AssignStageViewModel vm, CancellationToken ct = default);
+    /// <summary>Removes a stage's assignment while no work has been logged on it.</summary>
+    Task<ApiResponse<object>> UnassignStageAsync(UnassignStageViewModel vm, CancellationToken ct = default);
     Task<ApiResponse<object>> RecordStageLogAsync(RecordStageLogViewModel vm, CancellationToken ct = default);
     Task<ApiResponse<object>> CompleteStageAsync(CompleteStageViewModel vm, CancellationToken ct = default);
     Task<ApiResponse<object>> RejectStageAsync(RejectStageViewModel vm, CancellationToken ct = default);

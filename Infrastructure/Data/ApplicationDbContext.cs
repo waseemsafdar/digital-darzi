@@ -149,6 +149,7 @@ public class ApplicationDbContext : IdentityDbContext<ApplicationUser, Microsoft
         builder.Entity<OrderItem>().Property(e => e.MeasurementSnapshot).HasColumnType("jsonb");
         builder.Entity<OrderItem>().Property(e => e.AttributesJson).HasColumnType("jsonb");
         builder.Entity<GarmentAttribute>().Property(e => e.OptionsJson).HasColumnType("jsonb");
+        builder.Entity<GarmentAttribute>().Property(e => e.GarmentTypesJson).HasColumnType("jsonb");
         builder.Entity<AuditLog>().Property(e => e.OldValues).HasColumnType("jsonb");
         builder.Entity<AuditLog>().Property(e => e.NewValues).HasColumnType("jsonb");
 
@@ -204,8 +205,9 @@ public class ApplicationDbContext : IdentityDbContext<ApplicationUser, Microsoft
 
         // ── Indexes for new tables ───────────────────────────────────────────
         builder.Entity<MeasurementProfileVersion>().HasIndex(e => new { e.ProfileId, e.VersionNo }).IsUnique();
-        builder.Entity<GarmentAttribute>().HasIndex(e => new { e.TenantId, e.BranchId, e.GarmentType, e.Name }).IsUnique()
-            .AreNullsDistinct(false);
+        // Not unique: an option can cover several garment types, so "one name per type" is checked
+        // in GarmentAttributeService against the JSON scope.
+        builder.Entity<GarmentAttribute>().HasIndex(e => new { e.TenantId, e.BranchId, e.Name });
         // One row per code per branch, deleted or not: a deleted custom code is never reused.
         builder.Entity<GarmentTypeOption>().HasIndex(e => new { e.TenantId, e.BranchId, e.Code }).IsUnique();
         builder.Entity<GarmentTypeOption>().Property(e => e.Name).HasMaxLength(60);

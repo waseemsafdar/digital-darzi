@@ -470,6 +470,9 @@ namespace Infrastructure.Migrations
                     b.Property<int?>("GarmentType")
                         .HasColumnType("integer");
 
+                    b.Property<string>("GarmentTypesJson")
+                        .HasColumnType("jsonb");
+
                     b.Property<bool>("IsDeleted")
                         .HasColumnType("boolean");
 
@@ -500,10 +503,7 @@ namespace Infrastructure.Migrations
 
                     b.HasKey("Id");
 
-                    b.HasIndex("TenantId", "BranchId", "GarmentType", "Name")
-                        .IsUnique();
-
-                    NpgsqlIndexBuilderExtensions.AreNullsDistinct(b.HasIndex("TenantId", "BranchId", "GarmentType", "Name"), false);
+                    b.HasIndex("TenantId", "BranchId", "Name");
 
                     b.ToTable("GarmentAttributes");
                 });

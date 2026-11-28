@@ -330,12 +330,18 @@ public class OrderService : IOrderService
             .FirstOrDefaultAsync(o => o.Id == id, ct);
         if (original == null) return ApiResponse<OrderDetailViewModel>.NotFound("Order not found.");
 
+        // The original trial date is in the past, so a repeat with a trial needs its own date.
+        var trialRequired = vm.TrialRequired ?? original.TrialRequired;
+        if (trialRequired && !vm.TrialDate.HasValue)
+            return ApiResponse<OrderDetailViewModel>.Fail("Pick a trial date, or turn the trial off.");
+
         var create = new CreateOrderViewModel
         {
             CustomerId    = original.CustomerId,
             DeliveryDate  = vm.DeliveryDate,
             Priority      = original.Priority,
-            TrialRequired = original.TrialRequired,
+            TrialRequired = trialRequired,
+            TrialDate     = trialRequired ? vm.TrialDate : null,
             Notes         = $"Repeat of {original.OrderNumber}",
             SpecialInstructions = original.SpecialInstructions
         };
@@ -411,7 +417,7 @@ public class OrderService : IOrderService
             foreach (var (name, value) in given)
             {
                 var def = catalogue.FirstOrDefault(a => string.Equals(a.Name, name, StringComparison.OrdinalIgnoreCase)
-                    && (a.GarmentType == null || a.GarmentType == item.GarmentType));
+                    && GarmentAttributeScope.AppliesTo(a, item.GarmentType));
                 if (def == null) continue;   // free-form attribute the shop has not catalogued
 
                 var options = string.IsNullOrWhiteSpace(def.OptionsJson)
@@ -421,7 +427,7 @@ public class OrderService : IOrderService
                     return $"'{value}' is not a valid option for {def.Name}. Choose one of: {string.Join(", ", options)}.";
             }
 
-            var missing = catalogue.Where(a => a.IsRequired && (a.GarmentType == null || a.GarmentType == item.GarmentType)
+            var missing = catalogue.Where(a => a.IsRequired && GarmentAttributeScope.AppliesTo(a, item.GarmentType)
                     && !given.Keys.Any(k => string.Equals(k, a.Name, StringComparison.OrdinalIgnoreCase)))
                 .Select(a => a.Name).ToList();
             if (missing.Count > 0) return $"{garments.NameOf(item.GarmentType)} needs: {string.Join(", ", missing)}.";

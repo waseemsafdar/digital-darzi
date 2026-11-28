@@ -102,7 +102,8 @@ public sealed class OrderCore
     }
 
     /// <summary>Records a karigar reassignment in the status history (status unchanged).</summary>
-    public void RecordReassignment(Order order, Guid itemId, Guid? fromKarigar, Guid toKarigar, ProductionStage stage)
+    /// <summary>History line for a stage assignment change; <paramref name="toKarigar"/> null = unassigned.</summary>
+    public void RecordReassignment(Order order, Guid itemId, Guid? fromKarigar, Guid? toKarigar, ProductionStage stage)
     {
         _db.OrderStatusHistories.Add(new OrderStatusHistory
         {
@@ -116,7 +117,7 @@ public sealed class OrderCore
             AssignedFrom = fromKarigar,
             AssignedTo   = toKarigar,
             ChangedOn    = Now,
-            Notes        = fromKarigar.HasValue ? $"{stage} reassigned" : $"{stage} assigned"
+            Notes        = !toKarigar.HasValue ? $"{stage} unassigned" : fromKarigar.HasValue ? $"{stage} reassigned" : $"{stage} assigned"
         });
     }
 

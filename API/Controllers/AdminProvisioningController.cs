@@ -96,6 +96,11 @@ public class AdminProvisioningController : BaseController
     public async Task<IActionResult> UpdateUserRole(Guid userId, [FromBody] UpdateUserRoleRequest request, CancellationToken ct)
         => ReturnProcessedResponse(await _adminService.UpdateUserRoleAsync(userId, request.NewRole, ct));
 
+    /// <summary>Sets a new password for an email account (e.g. a shop owner who forgot theirs). Clears lockout and signs them out everywhere.</summary>
+    [HttpPost("users/{userId:guid}/reset-password")]
+    public async Task<IActionResult> ResetUserPassword(Guid userId, [FromBody] AdminResetPasswordRequest request, CancellationToken ct)
+        => ReturnProcessedResponse(await _adminService.ResetUserPasswordAsync(userId, request.NewPassword, ct));
+
     // ── Queries ─────────────────────────────────────────────────────────────
 
     /// <summary>Lists all Owner accounts across all tenants (paginated).</summary>

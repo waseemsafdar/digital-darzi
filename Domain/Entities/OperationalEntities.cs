@@ -23,7 +23,12 @@ public class MeasurementProfileVersion : BaseDBModel
 /// <summary>Configurable style attribute for a garment type, e.g. "Collar style" with options.</summary>
 public class GarmentAttribute : BaseDBModel
 {
-    public GarmentType? GarmentType { get; set; }   // null = applies to all garment types
+    /// <summary>
+    /// Legacy single-type column, kept for older clients: the type when <see cref="GarmentTypesJson"/>
+    /// holds exactly one, otherwise null. Read <see cref="GarmentTypesJson"/> for the real scope.
+    /// </summary>
+    public GarmentType? GarmentType { get; set; }
+    public string? GarmentTypesJson { get; set; }   // JSONB int[] of garment codes; null/empty = applies to all garment types
     public string Name { get; set; } = string.Empty;
     public string? OptionsJson { get; set; }        // JSONB string[]; null/empty = free text
     public bool IsRequired { get; set; }

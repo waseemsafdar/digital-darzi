@@ -90,6 +90,12 @@ public class ExtendSubscriptionRequest
     public int Days { get; set; }
 }
 
+/// <summary>SystemAdmin sets a new sign-in password for an email account, e.g. an owner who forgot theirs.</summary>
+public class AdminResetPasswordRequest
+{
+    public string NewPassword { get; set; } = string.Empty;
+}
+
 public class UpdateUserRoleRequest
 {
     /// <summary>New role name to assign. E.g. "Owner", "Manager".</summary>

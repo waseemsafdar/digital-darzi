@@ -241,6 +241,26 @@ public class OrderWorkflowService : IOrderWorkflowService
         return ApiResponse<object>.Ok(null, "Stage assigned.");
     }
 
+    public async Task<ApiResponse<object>> UnassignStageAsync(UnassignStageViewModel vm, CancellationToken ct = default)
+    {
+        var order = await LoadOrderForItemAsync(vm.OrderItemId, ct);
+        if (order == null) return ApiResponse<object>.NotFound("Order item not found.");
+        if (OrderStateMachine.IsTerminal(order.Status)) return ApiResponse<object>.Fail($"The order is {order.Status}.");
+
+        var item = order.Items.First(i => i.Id == vm.OrderItemId);
+        var assignment = item.StageAssignments.FirstOrDefault(a => a.Stage == vm.Stage);
+        if (assignment == null) return ApiResponse<object>.NotFound("This stage is not assigned.");
+
+        // Once work is logged the stage carries earnings and history; move it to someone else instead.
+        if (item.StageLogs.Any(l => l.Stage == vm.Stage))
+            return ApiResponse<object>.Fail("Work on this stage has already started. Assign it to someone else instead.");
+
+        _db.OrderItemStageAssignments.Remove(assignment);
+        _core.RecordReassignment(order, item.Id, assignment.AssignedKarigarId, null, vm.Stage);
+        await _db.SaveChangesAsync(ct);
+        return ApiResponse<object>.Ok(null, "Stage unassigned.");
+    }
+
     public async Task<ApiResponse<object>> RecordStageLogAsync(RecordStageLogViewModel vm, CancellationToken ct = default)
     {
         var order = await LoadOrderForItemAsync(vm.OrderItemId, ct);

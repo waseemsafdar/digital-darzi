@@ -186,12 +186,22 @@ public class AssignStageViewModel
     public int EstimatedDays { get; set; }
 }
 
+public class UnassignStageViewModel
+{
+    public Guid OrderItemId { get; set; }
+    public ProductionStage Stage { get; set; }
+}
+
 // ── Reorder ──────────────────────────────────────────────────────────────────
 public class ReorderViewModel
 {
     public DateTime DeliveryDate { get; set; }
     /// <summary>True = use each profile's current measurements; false = copy the original order's snapshot.</summary>
     public bool UseLatestMeasurements { get; set; } = true;
+    /// <summary>Null = same as the original order.</summary>
+    public bool? TrialRequired { get; set; }
+    /// <summary>Required when the new order has a trial; must not be after <see cref="DeliveryDate"/>.</summary>
+    public DateTime? TrialDate { get; set; }
 }
 
 // ── List / Summary ────────────────────────────────────────────────────────

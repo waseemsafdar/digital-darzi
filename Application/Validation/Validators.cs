@@ -190,7 +190,26 @@ public class RejectStageValidator : AbstractValidator<RejectStageViewModel>
 
 public class ReorderValidator : AbstractValidator<ReorderViewModel>
 {
-    public ReorderValidator() => RuleFor(x => x.DeliveryDate).NotEmpty();
+    public ReorderValidator()
+    {
+        RuleFor(x => x.DeliveryDate).NotEmpty();
+        RuleFor(x => x.TrialDate!.Value).LessThanOrEqualTo(x => x.DeliveryDate)
+            .When(x => x.TrialDate.HasValue).WithName("TrialDate").WithMessage("The trial must be on or before the delivery date.");
+    }
+}
+
+public class AdminResetPasswordValidator : AbstractValidator<AdminResetPasswordRequest>
+{
+    public AdminResetPasswordValidator() => RuleFor(x => x.NewPassword).NotEmpty().MinimumLength(8);
+}
+
+public class UnassignStageValidator : AbstractValidator<UnassignStageViewModel>
+{
+    public UnassignStageValidator()
+    {
+        RuleFor(x => x.OrderItemId).NotEmpty();
+        RuleFor(x => x.Stage).IsInEnum();
+    }
 }
 
 // ── Customers & measurements ────────────────────────────────────────────────
@@ -277,6 +296,8 @@ public class SaveGarmentAttributeValidator : AbstractValidator<SaveGarmentAttrib
     {
         RuleFor(x => x.Name).NotEmpty().MaximumLength(100);
         RuleFor(x => (int)x.GarmentType!.Value).GreaterThan(0).When(x => x.GarmentType.HasValue).WithName("GarmentType");
+        RuleForEach(x => x.GarmentTypes).Must(g => (int)g > 0).WithMessage("Unknown garment type.").When(x => x.GarmentTypes != null);
+        RuleFor(x => x.GarmentTypes!.Count).LessThanOrEqualTo(100).When(x => x.GarmentTypes != null).WithName("GarmentTypes");
         RuleFor(x => x.Options.Count).LessThanOrEqualTo(50);
     }
 }

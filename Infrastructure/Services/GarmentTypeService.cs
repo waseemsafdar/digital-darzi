@@ -169,7 +169,7 @@ public sealed class GarmentTypeService : IGarmentTypeService
         var garment = (GarmentType)code;
         var used = await _db.OrderItems.AnyAsync(i => i.GarmentType == garment, ct)
                    || await _db.KarigarRates.AnyAsync(r => r.GarmentType == garment, ct)
-                   || await _db.GarmentAttributes.AnyAsync(a => a.GarmentType == garment, ct)
+                   || (await _db.GarmentAttributes.AsNoTracking().ToListAsync(ct)).Any(a => GarmentAttributeScope.TypesOf(a).Contains(garment))
                    || await _db.MeasurementTemplates.AnyAsync(t => t.GarmentType == garment, ct);
         if (used)
             return ApiResponse<object>.Conflict($"'{row.Name}' is used by orders, rates or styles. Hide it instead so old records keep their name.");

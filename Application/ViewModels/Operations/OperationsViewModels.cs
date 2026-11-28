@@ -6,6 +6,9 @@ namespace Application.ViewModels.Operations;
 public class GarmentAttributeViewModel
 {
     public Guid Id { get; set; }
+    /// <summary>Garment types this option applies to; empty = every type.</summary>
+    public List<GarmentType> GarmentTypes { get; set; } = new();
+    /// <summary>Legacy: the type when <see cref="GarmentTypes"/> has exactly one, else null.</summary>
     public GarmentType? GarmentType { get; set; }
     public string Name { get; set; } = string.Empty;
     public List<string> Options { get; set; } = new();
@@ -15,13 +18,19 @@ public class GarmentAttributeViewModel
 
 public class SaveGarmentAttributeViewModel
 {
-    /// <summary>Null = applies to every garment type.</summary>
+    /// <summary>Garment types this option applies to; empty = every type. When omitted (null), <see cref="GarmentType"/> is used.</summary>
+    public List<GarmentType>? GarmentTypes { get; set; }
+    /// <summary>Legacy single type, read only when <see cref="GarmentTypes"/> is null. Null = every type.</summary>
     public GarmentType? GarmentType { get; set; }
     public string Name { get; set; } = string.Empty;
     /// <summary>Allowed values; empty = free text.</summary>
     public List<string> Options { get; set; } = new();
     public bool IsRequired { get; set; }
     public int SortOrder { get; set; }
+
+    /// <summary>The requested scope, whichever field the client sent.</summary>
+    public List<GarmentType> ResolveGarmentTypes()
+        => GarmentTypes ?? (GarmentType.HasValue ? new List<GarmentType> { GarmentType.Value } : new List<GarmentType>());
 }
 
 // ── Garment types ────────────────────────────────────────────────────────────

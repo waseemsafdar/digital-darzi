@@ -32,6 +32,9 @@ public interface IAdminProvisioningService
 
     Task<ApiResponse<bool>> UpdateUserRoleAsync(Guid userId, string newRole, CancellationToken ct = default);
 
+    /// <summary>Sets a new password for an email sign-in account, clears lockout and ends its sessions.</summary>
+    Task<ApiResponse<bool>> ResetUserPasswordAsync(Guid userId, string newPassword, CancellationToken ct = default);
+
     // ── Queries ─────────────────────────────────────────────────────────────
 
     Task<ApiResponse<PagedResult<UserListViewModel>>> GetOwnersAsync(int page, int pageSize, CancellationToken ct = default);

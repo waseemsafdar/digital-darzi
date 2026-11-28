@@ -316,6 +316,39 @@ public class AdminProvisioningService : IAdminProvisioningService
         return ApiResponse<bool>.Ok(true, $"Role updated to '{newRole}'.");
     }
 
+    public async Task<ApiResponse<bool>> ResetUserPasswordAsync(Guid userId, string newPassword, CancellationToken ct = default)
+    {
+        var domainUser = await _db.AppUsers.IgnoreQueryFilters()
+            .FirstOrDefaultAsync(u => u.Id == userId && !u.IsDeleted, ct);
+        if (domainUser == null) return ApiResponse<bool>.NotFound("User not found.");
+        if (!domainUser.AuthId.HasValue)
+            return ApiResponse<bool>.Fail("This account signs in with a mobile number and PIN, not a password. Its shop owner can set a new PIN.");
+
+        var identityUser = await _userManager.FindByIdAsync(domainUser.AuthId.Value.ToString());
+        if (identityUser == null) return ApiResponse<bool>.NotFound("Sign-in account not found.");
+        if (await _userManager.IsInRoleAsync(identityUser, AppRoles.SystemAdmin))
+            return ApiResponse<bool>.Forbidden("A SystemAdmin password cannot be reset through the API.");
+
+        var token = await _userManager.GeneratePasswordResetTokenAsync(identityUser);
+        var result = await _userManager.ResetPasswordAsync(identityUser, token, newPassword);
+        if (!result.Succeeded) return ApiResponse<bool>.Fail(string.Join(" ", result.Errors.Select(e => e.Description)));
+
+        // A forgotten password often comes with a locked account.
+        await _userManager.ResetAccessFailedCountAsync(identityUser);
+        await _userManager.SetLockoutEndDateAsync(identityUser, null);
+        domainUser.FailedLoginCount = 0;
+        domainUser.LockoutEndsAt = null;
+        domainUser.UpdatedOn = DateTime.UtcNow;
+        await _db.SaveChangesAsync(ct);
+
+        // Whoever knew the old password is signed out everywhere.
+        await _db.RefreshTokens.IgnoreQueryFilters()
+            .Where(t => t.UserId == domainUser.Id && t.RevokedAt == null)
+            .ExecuteUpdateAsync(s => s.SetProperty(t => t.RevokedAt, DateTime.UtcNow), ct);
+
+        return ApiResponse<bool>.Ok(true, "Password reset. Share the new password with the account holder.");
+    }
+
     // ── Queries ─────────────────────────────────────────────────────────────
 
     public async Task<ApiResponse<PagedResult<UserListViewModel>>> GetOwnersAsync(int page, int pageSize, CancellationToken ct = default)

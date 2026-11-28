@@ -106,12 +106,14 @@ public class TenantSetupService : ITenantSetupService
         var order = 1;
         foreach (var (garment, name, options) in DefaultAttributes)
         {
-            _db.GarmentAttributes.Add(new GarmentAttribute
+            var row = new GarmentAttribute
             {
-                TenantId = tenantId, BranchId = shopId, GarmentType = garment, Name = name,
+                TenantId = tenantId, BranchId = shopId, Name = name,
                 OptionsJson = JsonSerializer.Serialize(options), IsRequired = false, SortOrder = order++,
                 CreatedBy = createdBy, UpdatedBy = createdBy
-            });
+            };
+            GarmentAttributeScope.Set(row, garment.HasValue ? new[] { garment.Value } : Array.Empty<GarmentType>());
+            _db.GarmentAttributes.Add(row);
         }
     }
 

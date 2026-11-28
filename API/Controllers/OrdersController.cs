@@ -186,6 +186,12 @@ public class OrdersController : BaseController
     public async Task<IActionResult> AssignStage([FromBody] AssignStageViewModel vm, CancellationToken ct)
         => ReturnProcessedResponse(await _workflow.AssignStageAsync(vm, ct));
 
+    /// <summary>Take a stage away from its karigar. Refused once work on the stage has been logged.</summary>
+    [HttpPost("stages/unassign")]
+    [HasPermission(Permissions.ProductionAssign)]
+    public async Task<IActionResult> UnassignStage([FromBody] UnassignStageViewModel vm, CancellationToken ct)
+        => ReturnProcessedResponse(await _workflow.UnassignStageAsync(vm, ct));
+
     /// <summary>Start work on a stage. A karigar can only start their own work.</summary>
     [HttpPost("stages/log")]
     [HasPermission(Permissions.ProductionWork)]
