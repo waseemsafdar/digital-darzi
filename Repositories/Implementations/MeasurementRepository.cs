@@ -129,6 +129,15 @@ public class MeasurementRepository : IMeasurementRepository
         // The service loads the template tracked with its fields and replaces the child rows;
         // the change tracker turns that into deletes and inserts.
         if (_db.Entry(template).State == EntityState.Detached) _db.MeasurementTemplates.Update(template);
+
+        // Every entity gets its Id in the constructor (BaseDBModel), so EF would take a new field row
+        // reached through the tracked template for an existing one and UPDATE it: zero rows match and
+        // SaveChanges throws DbUpdateConcurrencyException ("changed by someone else"). Mark them as inserts.
+        foreach (var field in template.TemplateFields)
+        {
+            var entry = _db.Entry(field);
+            if (entry.State == EntityState.Detached) entry.State = EntityState.Added;
+        }
         await _db.SaveChangesAsync(ct);
     }
 
