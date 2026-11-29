@@ -1,3 +1,4 @@
+using Application.Orders;
 using Application.Common;
 using Application.Interfaces.Services;
 using Application.ViewModels.Operations;
@@ -216,8 +217,9 @@ public sealed class WorkBoardService : IWorkBoardService
     /// <summary>
     /// Columns for one stage across active orders: Unassigned, Assigned (not started), In progress,
     /// Rework, and Completed in the last 7 days. Unassigned also holds garments still in production
-    /// that nobody was given this stage for, so a shop that never assigns still sees its work; and
-    /// work logged without an assignment (someone just did it) lands in the column its log says.
+    /// that nobody was given this stage for, so a shop that never assigns still sees its work, but
+    /// only once the garment has reached this stage (see <see cref="NextOpenStage"/>); and work
+    /// logged without an assignment (someone just did it) lands in the column its log says.
     /// </summary>
     public async Task<ApiResponse<WorkBoardViewModel>> GetBoardAsync(ProductionStage stage, int perColumn, CancellationToken ct = default)
     {
@@ -237,6 +239,8 @@ public sealed class WorkBoardService : IWorkBoardService
             .Select(i => new BoardRow
             {
                 OrderItemId       = i.Id,
+                HasAssignment     = i.StageAssignments.Any(a => a.Stage == stage),
+                OrderStatus       = i.Order.Status,
                 AssignedKarigarId = i.StageAssignments.Where(a => a.Stage == stage).Select(a => a.AssignedKarigarId).FirstOrDefault(),
                 KarigarName       = i.StageAssignments.Where(a => a.Stage == stage).Select(a => a.AssignedKarigar != null ? a.AssignedKarigar.Name : null).FirstOrDefault(),
                 OrderId           = i.OrderId,
@@ -253,6 +257,29 @@ public sealed class WorkBoardService : IWorkBoardService
             .OrderBy(r => r.DeliveryDate)
             .Take(2000)
             .ToListAsync(ct);
+
+        // A garment nobody planned this stage for belongs on this board only when this is the stage it has reached.
+        var unplanned = rows.Where(r => !r.HasAssignment && r.Latest == null).ToList();
+        if (unplanned.Count > 0)
+        {
+            var visible = (await ProductionStageCatalogue.LoadAsync(_db, ct)).All.Where(t => !t.IsHidden).ToList();
+            var ids = unplanned.Select(r => r.OrderItemId).ToList();
+            var logs = await _db.OrderItemStageLogs.AsNoTracking()
+                .Where(l => ids.Contains(l.OrderItemId))
+                .Select(l => new { l.OrderItemId, l.Stage, l.Status, l.CreatedOn })
+                .ToListAsync(ct);
+            // A stage counts as done when its latest log says so (a later rework reopens it).
+            var doneByItem = logs.GroupBy(l => l.OrderItemId).ToDictionary(
+                g => g.Key,
+                g => g.GroupBy(l => l.Stage)
+                    .Where(st => st.OrderByDescending(l => l.CreatedOn).First().Status == StageLogStatus.Completed)
+                    .Select(st => (int)st.Key).ToHashSet());
+            var none = new HashSet<int>();
+            var notHere = unplanned
+                .Where(r => NextOpenStage(visible, doneByItem.GetValueOrDefault(r.OrderItemId, none), r.OrderStatus) != (int)stage)
+                .ToHashSet();
+            rows.RemoveAll(notHere.Contains);
+        }
 
         // Work nobody was assigned shows whoever logged it. Looked up separately so a removed user never hides a log.
         var loggerIds = rows.Where(r => r.AssignedKarigarId == null && r.Latest != null).Select(r => r.Latest!.KarigarId).Distinct().ToList();
@@ -284,7 +311,24 @@ public sealed class WorkBoardService : IWorkBoardService
         return ApiResponse<WorkBoardViewModel>.Ok(board);
     }
 
-    /// <summary>Order statuses in which a garment is still being made (before trial or pickup).</summary>
+    /// <summary>
+    /// The stage a garment has reached: the first of the shop's visible stages, in the shop's order,
+    /// that is not finished for it and that the order has not already moved past (an owner who sets
+    /// the order to Stitching by hand has passed Cutting). Null when nothing is left.
+    /// </summary>
+    public static int? NextOpenStage(IReadOnlyList<ProductionStageViewModel> visibleInOrder, IReadOnlySet<int> completed, OrderStatus orderStatus)
+    {
+        var reached = Array.IndexOf(InProduction, orderStatus);
+        foreach (var s in visibleInOrder)
+        {
+            if (completed.Contains(s.Code)) continue;
+            if (Array.IndexOf(InProduction, OrderStateMachine.StatusForStage((ProductionStage)s.Phase)) < reached) continue;
+            return s.Code;
+        }
+        return null;
+    }
+
+    /// <summary>Order statuses in which a garment is still being made (before trial or pickup), in the order they happen.</summary>
     private static readonly OrderStatus[] InProduction =
     {
         OrderStatus.Pending, OrderStatus.Received, OrderStatus.Cutting, OrderStatus.Stitching, OrderStatus.Embroidery, OrderStatus.Finishing
@@ -293,6 +337,8 @@ public sealed class WorkBoardService : IWorkBoardService
     private sealed class BoardRow
     {
         public Guid OrderItemId { get; init; }
+        public bool HasAssignment { get; init; }
+        public OrderStatus OrderStatus { get; init; }
         public Guid? AssignedKarigarId { get; init; }
         public string? KarigarName { get; init; }
         public Guid OrderId { get; init; }
