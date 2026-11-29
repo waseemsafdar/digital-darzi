@@ -64,7 +64,7 @@ public class CreateOrderItemValidator : AbstractValidator<CreateOrderItemViewMod
             .WithMessage("Measurement values must be between 0 and 1000.");
         RuleForEach(x => x.StageAssignments).ChildRules(a =>
         {
-            a.RuleFor(s => s.Stage).IsInEnum();
+            a.RuleFor(s => (int)s.Stage).GreaterThan(0).WithName("Stage");
             a.RuleFor(s => s.StagePrice).GreaterThanOrEqualTo(0).When(s => s.StagePrice.HasValue);
             a.RuleFor(s => s.EstimatedDays).InclusiveBetween(0, 365);
         });
@@ -151,7 +151,7 @@ public class AssignStageValidator : AbstractValidator<AssignStageViewModel>
     {
         RuleFor(x => x.OrderItemId).NotEmpty();
         RuleFor(x => x.AssignedKarigarId).NotEmpty();
-        RuleFor(x => x.Stage).IsInEnum();
+        RuleFor(x => (int)x.Stage).GreaterThan(0).WithName("Stage");   // shop catalogue checked in the service
         RuleFor(x => x.StagePrice!.Value).GreaterThanOrEqualTo(0).When(x => x.StagePrice.HasValue).WithName("StagePrice");
         RuleFor(x => x.EstimatedDays).InclusiveBetween(0, 365);
     }
@@ -162,7 +162,7 @@ public class RecordStageLogValidator : AbstractValidator<RecordStageLogViewModel
     public RecordStageLogValidator()
     {
         RuleFor(x => x.OrderItemId).NotEmpty();
-        RuleFor(x => x.Stage).IsInEnum();
+        RuleFor(x => (int)x.Stage).GreaterThan(0).WithName("Stage");   // shop catalogue checked in the service
     }
 }
 
@@ -171,7 +171,7 @@ public class CompleteStageValidator : AbstractValidator<CompleteStageViewModel>
     public CompleteStageValidator()
     {
         RuleFor(x => x.OrderItemId).NotEmpty();
-        RuleFor(x => x.Stage).IsInEnum();
+        RuleFor(x => (int)x.Stage).GreaterThan(0).WithName("Stage");   // shop catalogue checked in the service
         RuleFor(x => x.FabricUsed!.Value).GreaterThanOrEqualTo(0).When(x => x.FabricUsed.HasValue).WithName("FabricUsed");
         RuleFor(x => x.CutQuantity!.Value).GreaterThanOrEqualTo(0).When(x => x.CutQuantity.HasValue).WithName("CutQuantity");
     }
@@ -182,7 +182,7 @@ public class RejectStageValidator : AbstractValidator<RejectStageViewModel>
     public RejectStageValidator()
     {
         RuleFor(x => x.OrderItemId).NotEmpty();
-        RuleFor(x => x.Stage).IsInEnum();
+        RuleFor(x => (int)x.Stage).GreaterThan(0).WithName("Stage");   // shop catalogue checked in the service
         RuleFor(x => x.Reason).NotEmpty().MaximumLength(1000);
         RuleFor(x => x.DeductAmount!.Value).GreaterThan(0).When(x => x.DeductAmount.HasValue).WithName("DeductAmount");
     }
@@ -208,7 +208,7 @@ public class UnassignStageValidator : AbstractValidator<UnassignStageViewModel>
     public UnassignStageValidator()
     {
         RuleFor(x => x.OrderItemId).NotEmpty();
-        RuleFor(x => x.Stage).IsInEnum();
+        RuleFor(x => (int)x.Stage).GreaterThan(0).WithName("Stage");   // shop catalogue checked in the service
     }
 }
 
@@ -278,6 +278,35 @@ public class CreateGarmentTypeValidator : AbstractValidator<CreateGarmentTypeVie
 public class UpdateGarmentTypeValidator : AbstractValidator<UpdateGarmentTypeViewModel>
 {
     public UpdateGarmentTypeValidator() => RuleFor(x => x.Name).NotEmpty().MaximumLength(60);
+}
+
+public class CreateProductionStageValidator : AbstractValidator<CreateProductionStageViewModel>
+{
+    public CreateProductionStageValidator()
+    {
+        RuleFor(x => x.Name).NotEmpty().MaximumLength(60);
+        RuleFor(x => x.Phase).Must(Domain.Entities.ProductionStageDefaults.IsPhase).WithMessage("Choose which built-in stage it works like.");
+    }
+}
+
+public class UpdateProductionStageValidator : AbstractValidator<UpdateProductionStageViewModel>
+{
+    public UpdateProductionStageValidator()
+    {
+        RuleFor(x => x.Name).NotEmpty().MaximumLength(60).When(x => x.Name != null);
+        RuleFor(x => x.Phase!.Value).Must(Domain.Entities.ProductionStageDefaults.IsPhase).When(x => x.Phase.HasValue)
+            .WithName("Phase").WithMessage("Choose which built-in stage it works like.");
+    }
+}
+
+public class ReorderProductionStagesValidator : AbstractValidator<ReorderProductionStagesViewModel>
+{
+    public ReorderProductionStagesValidator()
+    {
+        RuleFor(x => x.Codes).NotEmpty();
+        RuleFor(x => x.Codes.Count).LessThanOrEqualTo(200);
+        RuleFor(x => x.Codes).Must(c => c.Distinct().Count() == c.Count).WithMessage("Each stage may appear only once.");
+    }
 }
 
 public class ReorderGarmentTypesValidator : AbstractValidator<ReorderGarmentTypesViewModel>
@@ -387,7 +416,7 @@ public class UpsertKarigarRateValidator : AbstractValidator<UpsertKarigarRateVie
     public UpsertKarigarRateValidator()
     {
         RuleFor(x => (int)x.GarmentType).GreaterThan(0).WithName("GarmentType");
-        RuleFor(x => x.Stage).IsInEnum();
+        RuleFor(x => (int)x.Stage).GreaterThan(0).WithName("Stage");   // shop catalogue checked in the service
         RuleFor(x => x.Rate).Money();
     }
 }
@@ -422,7 +451,7 @@ public class ResetPinValidator : AbstractValidator<ResetPinViewModel>
 {
     public ResetPinValidator()
     {
-        RuleFor(x => x.NewPin).NotEmpty().Matches(@"^\d{4,6}$").WithMessage("PIN must be 4–6 digits.");
+        RuleFor(x => x.NewPin).NotEmpty().Matches(@"^\d{5}$").WithMessage("PIN must be 5 digits.");
     }
 }
 
@@ -433,7 +462,7 @@ public class CreateUserValidator : AbstractValidator<CreateUserViewModel>
         RuleFor(x => x.Name).NotEmpty().MaximumLength(200);
         RuleFor(x => x.Email).EmailAddress().When(x => !string.IsNullOrWhiteSpace(x.Email));
         RuleFor(x => x.Phone).OptionalPhone().When(x => !string.IsNullOrWhiteSpace(x.Phone));
-        RuleFor(x => x.Passcode).Matches(@"^\d{4,6}$").WithMessage("PIN must be 4–6 digits.").When(x => !string.IsNullOrWhiteSpace(x.Passcode));
+        RuleFor(x => x.Passcode).Matches(@"^\d{5}$").WithMessage("PIN must be 5 digits.").When(x => !string.IsNullOrWhiteSpace(x.Passcode));
         RuleFor(x => x.Password).MinimumLength(8).When(x => !string.IsNullOrWhiteSpace(x.Password));
     }
 }
@@ -518,6 +547,6 @@ public class ResetPasswordValidator : AbstractValidator<ResetPasswordRequest>
     {
         RuleFor(x => x.Code).NotEmpty().Matches(@"^\d{6}$").WithMessage("The code is 6 digits.");
         RuleFor(x => x.NewPassword).MinimumLength(8).When(x => !string.IsNullOrWhiteSpace(x.NewPassword));
-        RuleFor(x => x.NewPin).Matches(@"^\d{4,6}$").WithMessage("PIN must be 4–6 digits.").When(x => !string.IsNullOrWhiteSpace(x.NewPin));
+        RuleFor(x => x.NewPin).Matches(@"^\d{5}$").WithMessage("PIN must be 5 digits.").When(x => !string.IsNullOrWhiteSpace(x.NewPin));
     }
 }

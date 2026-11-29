@@ -381,6 +381,144 @@ public class AdminProvisioningService : IAdminProvisioningService
         return ApiResponse<PagedResult<UserListViewModel>>.Ok(PagedResult<UserListViewModel>.From(items, total, page, pageSize));
     }
 
+    public async Task<ApiResponse<PagedResult<AdminAccountViewModel>>> GetAccountsAsync(string? search, int page, int pageSize, CancellationToken ct = default)
+    {
+        (page, pageSize) = Paging.Normalize(page, pageSize);
+        var now = _clock.GetUtcNow().UtcDateTime;
+        var ownerRole = await _roleManager.FindByNameAsync(AppRoles.Owner);
+        var adminRole = await _roleManager.FindByNameAsync(AppRoles.SystemAdmin);
+
+        // Admin scale is hundreds of businesses: load owners and shops once, group and page in memory,
+        // then fetch counts only for the shops on the requested page.
+        var owners = ownerRole == null
+            ? new List<User>()
+            : await _db.AppUsers.IgnoreQueryFilters().AsNoTracking()
+                .Where(u => !u.IsDeleted && u.RoleIds.Contains(ownerRole.Id))
+                .ToListAsync(ct);
+        var shops = await _db.Shops.IgnoreQueryFilters().AsNoTracking().Where(s => !s.IsDeleted).ToListAsync(ct);
+
+        // The platform's own tenant (where SystemAdmin lives) is not a customer business.
+        var adminTenants = adminRole == null
+            ? new HashSet<Guid>()
+            : (await _db.AppUsers.IgnoreQueryFilters().AsNoTracking()
+                .Where(u => !u.IsDeleted && u.RoleIds.Contains(adminRole.Id))
+                .Select(u => u.TenantId).ToListAsync(ct)).ToHashSet();
+
+        var shopsByTenant = shops.ToLookup(s => s.TenantId);
+        var ownerTenants = owners.Select(o => o.TenantId).ToHashSet();
+        var accounts = owners
+            .Select(o => (Owner: (User?)o, TenantId: o.TenantId))
+            .Concat(shopsByTenant
+                .Where(g => !ownerTenants.Contains(g.Key) && !adminTenants.Contains(g.Key))
+                .Select(g => (Owner: (User?)null, TenantId: g.Key)))
+            .ToList();
+
+        if (!string.IsNullOrWhiteSpace(search))
+        {
+            var q = search.Trim();
+            bool Has(string? v) => v != null && v.Contains(q, StringComparison.OrdinalIgnoreCase);
+            accounts = accounts.Where(a =>
+                (a.Owner != null && (Has(a.Owner.Name) || Has(a.Owner.Email) || Has(a.Owner.Phone)))
+                || shopsByTenant[a.TenantId].Any(s => Has(s.Name) || Has(s.City) || Has(s.Phone))).ToList();
+        }
+
+        var total = accounts.Count;
+        var pageItems = accounts
+            .OrderBy(a => a.Owner == null)
+            .ThenBy(a => a.Owner?.Name ?? shopsByTenant[a.TenantId].Select(s => s.Name).FirstOrDefault() ?? string.Empty, StringComparer.OrdinalIgnoreCase)
+            .Skip((page - 1) * pageSize).Take(pageSize).ToList();
+
+        var tenantIds = pageItems.Select(a => a.TenantId).Distinct().ToList();
+        var shopIds = tenantIds.SelectMany(t => shopsByTenant[t]).Select(s => s.Id).ToList();
+        var since = now.AddDays(-30);
+
+        var orderStats = (await _db.Orders.IgnoreQueryFilters().AsNoTracking()
+                .Where(o => !o.IsDeleted && shopIds.Contains(o.ShopId))
+                .GroupBy(o => o.ShopId)
+                .Select(g => new { ShopId = g.Key, Count = g.Count(), Recent = g.Count(o => o.CreatedOn >= since), Last = g.Max(o => (DateTime?)o.CreatedOn) })
+                .ToListAsync(ct))
+            .ToDictionary(x => x.ShopId);
+
+        // ShopIds is a list column, so count people per shop in memory (one query for the page's tenants).
+        var staffShopLists = await _db.AppUsers.IgnoreQueryFilters().AsNoTracking()
+            .Where(u => !u.IsDeleted && u.ActiveStatus == ActiveStatus.Active && tenantIds.Contains(u.TenantId))
+            .Select(u => u.ShopIds)
+            .ToListAsync(ct);
+        var staffCounts = staffShopLists.SelectMany(ids => ids.Distinct()).GroupBy(id => id).ToDictionary(g => g.Key, g => g.Count());
+
+        var plans = await _db.SubscriptionPlans.AsNoTracking().ToListAsync(ct);
+        var freePlan = plans.FirstOrDefault(p => p.IsFreeTier && p.IsActive);
+
+        var authIds = pageItems.Where(a => a.Owner?.AuthId != null).Select(a => a.Owner!.AuthId!.Value).ToList();
+        var identityLockouts = (await _db.Users.AsNoTracking()
+                .Where(u => authIds.Contains(u.Id))
+                .Select(u => new { u.Id, u.LockoutEnd })
+                .ToListAsync(ct))
+            .ToDictionary(x => x.Id, x => x.LockoutEnd);
+
+        bool IsLocked(User o) =>
+            (o.LockoutEndsAt.HasValue && o.LockoutEndsAt.Value > now)
+            || (o.AuthId.HasValue && identityLockouts.TryGetValue(o.AuthId.Value, out var end) && end.HasValue && end.Value.UtcDateTime > now);
+
+        var items = pageItems.Select(a =>
+        {
+            var tenantShops = shopsByTenant[a.TenantId].OrderBy(s => s.CreatedOn).ToList();
+            // Same rule as ShopSettingsCache.GetGoverningSubscriptionAsync: a shop's own subscription, else the tenant's first.
+            var tenantGoverning = tenantShops.FirstOrDefault(s => s.Status != null);
+            return new AdminAccountViewModel
+            {
+                TenantId = a.TenantId,
+                Owner = a.Owner == null ? null : new AdminAccountOwnerViewModel
+                {
+                    Id            = a.Owner.Id,
+                    Name          = a.Owner.Name,
+                    Email         = a.Owner.Email,
+                    Phone         = a.Owner.Phone,
+                    ActiveStatus  = a.Owner.ActiveStatus,
+                    LastLoginDate = a.Owner.LastLoginDate,
+                    CreatedOn     = a.Owner.CreatedOn,
+                    HasPassword   = a.Owner.AuthId.HasValue,
+                    IsLockedOut   = IsLocked(a.Owner)
+                },
+                Shops = tenantShops.Select(s =>
+                {
+                    var governing = s.Status != null ? s : tenantGoverning;
+                    var settings = governing == null ? null : new ShopSettings(governing.Id, governing.TenantId, governing.Name, governing.Phone,
+                        governing.Currency, governing.CurrencySymbol, governing.TimeZone, governing.NotificationsEnabled,
+                        governing.Status, governing.TrialEndsAt, governing.SubscriptionEndsAt, governing.SubscriptionPlanId);
+                    var (state, _) = SubscriptionResolver.Classify(settings, freePlan != null, now);
+                    var plan = state switch
+                    {
+                        SubscriptionStates.Free => freePlan,
+                        SubscriptionStates.Trial or SubscriptionStates.Active => plans.FirstOrDefault(p => p.Id == governing?.SubscriptionPlanId),
+                        _ => null
+                    };
+                    orderStats.TryGetValue(s.Id, out var stats);
+                    return new AdminAccountShopViewModel
+                    {
+                        Id                 = s.Id,
+                        Name               = s.Name,
+                        City               = s.City,
+                        Phone              = s.Phone,
+                        Address            = s.Address,
+                        ActiveStatus       = s.ActiveStatus,
+                        CreatedOn          = s.CreatedOn,
+                        Plan               = plan == null ? null : new AdminPlanRefViewModel { Id = plan.Id, Name = plan.Name },
+                        SubscriptionState  = state,
+                        TrialEndsAt        = governing?.TrialEndsAt,
+                        SubscriptionEndsAt = governing?.SubscriptionEndsAt,
+                        StaffCount         = staffCounts.GetValueOrDefault(s.Id),
+                        OrderCount         = stats?.Count ?? 0,
+                        OrdersLast30Days   = stats?.Recent ?? 0,
+                        LastOrderAt        = stats?.Last
+                    };
+                }).ToList()
+            };
+        }).ToList();
+
+        return ApiResponse<PagedResult<AdminAccountViewModel>>.Ok(PagedResult<AdminAccountViewModel>.From(items, total, page, pageSize));
+    }
+
     public async Task<ApiResponse<PagedResult<ShopListViewModel>>> GetAllShopsAsync(int page, int pageSize, CancellationToken ct = default)
     {
         (page, pageSize) = Paging.Normalize(page, pageSize);

@@ -212,6 +212,36 @@ public class UserService : IUserService
         return ApiResponse<object>.Ok(null, "PIN updated.");
     }
 
+    public async Task<ApiResponse<object>> ResetPasswordAsync(Guid id, string newPassword, CancellationToken ct = default)
+    {
+        // Tenant query filter: an owner can only reach their own staff.
+        var user = await _db.AppUsers.FirstOrDefaultAsync(u => u.Id == id, ct);
+        if (user == null) return ApiResponse<object>.NotFound("User not found.");
+        if (user.Id == _currentUser.UserId)
+            return ApiResponse<object>.Fail("Change your own password from More → Change my password.");
+
+        var roleNames = await RoleNameMapAsync(ct);
+        if (Names(user.RoleIds, roleNames).Any(r => RestrictedRoles.Contains(r)))
+            return ApiResponse<object>.Forbidden("An Owner's password is reset by Digital Darzi support.");
+        if (!user.AuthId.HasValue)
+            return ApiResponse<object>.Fail("This person signs in with a mobile number and PIN. Set a new PIN instead.");
+
+        var aspUser = await _userManager.FindByIdAsync(user.AuthId.Value.ToString());
+        if (aspUser == null) return ApiResponse<object>.NotFound("Sign-in account not found.");
+        var token = await _userManager.GeneratePasswordResetTokenAsync(aspUser);
+        var result = await _userManager.ResetPasswordAsync(aspUser, token, newPassword);
+        if (!result.Succeeded) return ApiResponse<object>.Fail(result.Errors.Select(e => e.Description).ToList());
+
+        // A forgotten password often comes with a locked account.
+        await _userManager.ResetAccessFailedCountAsync(aspUser);
+        await _userManager.SetLockoutEndDateAsync(aspUser, null);
+        user.FailedLoginCount = 0;
+        user.LockoutEndsAt = null;
+        await _db.SaveChangesAsync(ct);
+        await RevokeSessionsAsync(user.Id, ct);
+        return ApiResponse<object>.Ok(null, "Password updated.");
+    }
+
     public async Task<ApiResponse<object>> DeactivateAsync(Guid id, CancellationToken ct = default)
     {
         if (id == _currentUser.UserId) return ApiResponse<object>.Fail("You cannot deactivate your own account.");

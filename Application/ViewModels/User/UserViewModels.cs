@@ -93,3 +93,8 @@ public class ResetPinViewModel
 {
     public string NewPin { get; set; } = string.Empty;
 }
+
+public class ResetStaffPasswordViewModel
+{
+    public string NewPassword { get; set; } = string.Empty;
+}

@@ -94,6 +94,9 @@ public class WorkflowController : BaseController
     /// <summary>Columns: Unassigned, Assigned, InProgress, Rework, CompletedRecently — with late / due-today flags.</summary>
     [HttpGet("board")]
     [HasPermission(Permissions.ProductionAssign)]
-    public async Task<IActionResult> GetBoard([FromQuery] ProductionStage stage = ProductionStage.Stitching, [FromQuery] int perColumn = 50, CancellationToken ct = default)
-        => ReturnProcessedResponse(await _board.GetBoardAsync(stage, perColumn, ct));
+    // Bound as int: the enum binder rejects a shop's own stage codes (100+), which are not enum members.
+    public async Task<IActionResult> GetBoard([FromQuery] int stage = (int)ProductionStage.Stitching, [FromQuery] int perColumn = 50, CancellationToken ct = default)
+        => stage <= 0
+            ? ReturnProcessedResponse(ApiResponse<object>.Fail("Unknown production stage."))
+            : ReturnProcessedResponse(await _board.GetBoardAsync((ProductionStage)stage, perColumn, ct));
 }

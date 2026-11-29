@@ -65,6 +65,46 @@ public class ReorderGarmentTypesViewModel
     public List<int> Codes { get; set; } = new();
 }
 
+// ── Production stages ────────────────────────────────────────────────────────
+public class ProductionStageViewModel
+{
+    /// <summary>The value stored on assignments, stage logs and rates (1–6 built-in, 100+ the shop's own).</summary>
+    public int Code { get; set; }
+    public string Name { get; set; } = string.Empty;
+    /// <summary>The starter name for a built-in stage; null for the shop's own stages.</summary>
+    public string? DefaultName { get; set; }
+    public bool IsBuiltIn { get; set; }
+    public bool IsHidden { get; set; }
+    public int SortOrder { get; set; }
+    /// <summary>The built-in stage (1–6) it behaves like for automatic order-status moves; equals Code for built-ins.</summary>
+    public int Phase { get; set; }
+    /// <summary>Assignments, stage logs and karigar rates using this stage. Only filled when hidden stages are requested.</summary>
+    public int? UsedBy { get; set; }
+}
+
+public class CreateProductionStageViewModel
+{
+    public string Name { get; set; } = string.Empty;
+    /// <summary>The built-in stage (1–6) the new stage behaves like.</summary>
+    public int Phase { get; set; }
+}
+
+public class UpdateProductionStageViewModel
+{
+    /// <summary>Null keeps the current name.</summary>
+    public string? Name { get; set; }
+    /// <summary>Null keeps the current flag.</summary>
+    public bool? IsHidden { get; set; }
+    /// <summary>Custom stages only; refused for built-in stages. Null keeps the current phase.</summary>
+    public int? Phase { get; set; }
+}
+
+public class ReorderProductionStagesViewModel
+{
+    /// <summary>Every code in the new display order; codes left out keep their place after these.</summary>
+    public List<int> Codes { get; set; } = new();
+}
+
 // ── Inventory ────────────────────────────────────────────────────────────────
 public class SupplierViewModel
 {

@@ -143,6 +143,7 @@ builder.Services.AddScoped<IReportingService, ReportingService>();
 builder.Services.AddScoped<IAttachmentService, AttachmentService>();
 builder.Services.AddScoped<IGarmentAttributeService, GarmentAttributeService>();
 builder.Services.AddScoped<IGarmentTypeService, GarmentTypeService>();
+builder.Services.AddScoped<IProductionStageService, ProductionStageService>();
 builder.Services.AddScoped<IRoleService, RoleService>();
 builder.Services.AddScoped<IInventoryService, InventoryService>();
 builder.Services.AddScoped<ICashService, CashService>();

@@ -101,3 +101,55 @@ public class UpdateUserRoleRequest
     /// <summary>New role name to assign. E.g. "Owner", "Manager".</summary>
     public string NewRole { get; set; } = string.Empty;
 }
+
+// ── Accounts overview (owners and their shops) ───────────────────────────────
+
+/// <summary>One business: its owner (null when no Owner account exists for the tenant) and its shops.</summary>
+public class AdminAccountViewModel
+{
+    public Guid TenantId { get; set; }
+    public AdminAccountOwnerViewModel? Owner { get; set; }
+    public List<AdminAccountShopViewModel> Shops { get; set; } = new();
+}
+
+public class AdminAccountOwnerViewModel
+{
+    public Guid Id { get; set; }
+    public string Name { get; set; } = string.Empty;
+    public string? Email { get; set; }
+    public string? Phone { get; set; }
+    public ActiveStatus ActiveStatus { get; set; }
+    public DateTime? LastLoginDate { get; set; }
+    public DateTime CreatedOn { get; set; }
+    /// <summary>Locked after too many failed sign-ins (email or PIN), right now.</summary>
+    public bool IsLockedOut { get; set; }
+    /// <summary>True when the owner signs in with email and password (so an admin password reset applies).</summary>
+    public bool HasPassword { get; set; }
+}
+
+public class AdminAccountShopViewModel
+{
+    public Guid Id { get; set; }
+    public string Name { get; set; } = string.Empty;
+    public string? City { get; set; }
+    public string? Phone { get; set; }
+    public string? Address { get; set; }
+    public ActiveStatus ActiveStatus { get; set; }
+    public DateTime CreatedOn { get; set; }
+    /// <summary>The plan that applies now (the free plan once a trial or paid period has ended); null when none.</summary>
+    public AdminPlanRefViewModel? Plan { get; set; }
+    /// <summary>legacy | trial | active | free | blocked (see SubscriptionStates).</summary>
+    public string SubscriptionState { get; set; } = string.Empty;
+    public DateTime? TrialEndsAt { get; set; }
+    public DateTime? SubscriptionEndsAt { get; set; }
+    public int StaffCount { get; set; }
+    public int OrderCount { get; set; }
+    public int OrdersLast30Days { get; set; }
+    public DateTime? LastOrderAt { get; set; }
+}
+
+public class AdminPlanRefViewModel
+{
+    public Guid Id { get; set; }
+    public string Name { get; set; } = string.Empty;
+}

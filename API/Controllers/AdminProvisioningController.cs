@@ -103,6 +103,15 @@ public class AdminProvisioningController : BaseController
 
     // ── Queries ─────────────────────────────────────────────────────────────
 
+    /// <summary>Owners with their shops: plan, subscription state, staff and order counts. Search matches owner name/email/phone or shop name/city/phone.</summary>
+    [HttpGet("accounts")]
+    public async Task<IActionResult> GetAccounts(
+        [FromQuery] string? search,
+        [FromQuery] int page = 1,
+        [FromQuery] int pageSize = 50,
+        CancellationToken ct = default)
+        => ReturnProcessedResponse(await _adminService.GetAccountsAsync(search, page, pageSize, ct));
+
     /// <summary>Lists all Owner accounts across all tenants (paginated).</summary>
     [HttpGet("owners")]
     public async Task<IActionResult> GetOwners(

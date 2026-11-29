@@ -47,6 +47,12 @@ public class UsersController : BaseController
     public async Task<IActionResult> ResetPin(Guid id, [FromBody] ResetPinViewModel vm, CancellationToken ct)
         => ReturnProcessedResponse(await _service.ResetPinAsync(id, vm.NewPin, ct));
 
+    /// <summary>Owner sets a new password for a staff member who signs in with email. Not for Owner accounts.</summary>
+    [HttpPost("{id}/reset-password")]
+    [HasPermission(Permissions.UsersManage)]
+    public async Task<IActionResult> ResetPassword(Guid id, [FromBody] ResetStaffPasswordViewModel vm, CancellationToken ct)
+        => ReturnProcessedResponse(await _service.ResetPasswordAsync(id, vm.NewPassword, ct));
+
     [HttpPut("{id}/shops")]
     [HasPermission(Permissions.UsersManage)]
     public async Task<IActionResult> AssignShops(Guid id, [FromBody] List<Guid> shopIds, CancellationToken ct)

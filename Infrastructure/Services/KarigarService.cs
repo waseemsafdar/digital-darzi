@@ -158,6 +158,7 @@ public class KarigarService : IKarigarService
         var users = await _db.AppUsers.AsNoTracking().Where(u => ids.Contains(u.Id))
             .Select(u => new { u.Id, u.Name, u.Phone }).ToDictionaryAsync(u => u.Id, ct);
 
+        var stageCatalogue = await ProductionStageCatalogue.LoadAsync(_db, ct);
         var result = ids.Select(id =>
         {
             var mine = logs.Where(l => l.KarigarId == id).ToList();
@@ -183,6 +184,7 @@ public class KarigarService : IKarigarService
                 StageBreakdown  = stages.Select(s => new StageBreakdownViewModel
                 {
                     Stage    = s,
+                    StageName = stageCatalogue.NameOf(s),
                     Count    = assigned.Where(a => a.KarigarId == id && a.Stage == s).Sum(a => a.Count),
                     Earnings = earnings.Where(e => e.KarigarId == id && e.Stage == s).Sum(e => e.Earned)
                 }).OrderBy(b => b.Stage).ToList()

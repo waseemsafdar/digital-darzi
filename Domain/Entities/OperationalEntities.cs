@@ -220,3 +220,44 @@ public static class GarmentTypeDefaults
 
     public static bool IsBuiltIn(int code) => BuiltIn.Any(b => b.Code == code);
 }
+
+/// <summary>
+/// A shop's production stage. Built-in stages (the <see cref="Enums.ProductionStage"/> values) need no
+/// row; a row for a built-in code only stores the shop's rename, order or hidden flag. Custom stages use
+/// codes from <see cref="ProductionStageDefaults.FirstCustomCode"/> upward and are stored in the same
+/// integer column as the enum on assignments, stage logs, karigar rates and ledger lines.
+/// </summary>
+public class ProductionStageOption : BaseDBModel
+{
+    public int Code { get; set; }
+    public string Name { get; set; } = string.Empty;
+    public int SortOrder { get; set; }
+    public bool IsHidden { get; set; }
+    /// <summary>
+    /// The built-in stage (1–6) this stage behaves like for automatic order-status moves,
+    /// e.g. a custom "Press" with phase Finishing moves the order to Finishing when started.
+    /// Always equal to <see cref="Code"/> for built-in stages.
+    /// </summary>
+    public int Phase { get; set; }
+}
+
+/// <summary>The production stages every shop gets, in the order the app shows them.</summary>
+public static class ProductionStageDefaults
+{
+    public const int FirstCustomCode = 100;
+
+    public static readonly IReadOnlyList<(int Code, string Name)> BuiltIn = new[]
+    {
+        ((int)ProductionStage.Cutting,      "Cutting"),
+        ((int)ProductionStage.Stitching,    "Stitching"),
+        ((int)ProductionStage.Embroidery,   "Embroidery"),
+        ((int)ProductionStage.Ironing,      "Ironing"),
+        ((int)ProductionStage.Finishing,    "Finishing"),
+        ((int)ProductionStage.QualityCheck, "Quality check"),
+    };
+
+    public static bool IsBuiltIn(int code) => BuiltIn.Any(b => b.Code == code);
+
+    /// <summary>A valid phase is one of the built-in stage codes.</summary>
+    public static bool IsPhase(int phase) => IsBuiltIn(phase);
+}

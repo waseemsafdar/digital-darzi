@@ -35,6 +35,9 @@ public interface IAdminProvisioningService
     /// <summary>Sets a new password for an email sign-in account, clears lockout and ends its sessions.</summary>
     Task<ApiResponse<bool>> ResetUserPasswordAsync(Guid userId, string newPassword, CancellationToken ct = default);
 
+    /// <summary>Owners with their shops, plan, subscription state, staff and order counts. Search matches owner or shop.</summary>
+    Task<ApiResponse<PagedResult<AdminAccountViewModel>>> GetAccountsAsync(string? search, int page, int pageSize, CancellationToken ct = default);
+
     // ── Queries ─────────────────────────────────────────────────────────────
 
     Task<ApiResponse<PagedResult<UserListViewModel>>> GetOwnersAsync(int page, int pageSize, CancellationToken ct = default);

@@ -155,6 +155,12 @@ public class OrderService : IOrderService
         var attributeError = await ValidateAttributesAsync(vm.Items, ct);
         if (attributeError != null) return ApiResponse<OrderDetailViewModel>.Fail(attributeError);
 
+        // Planned stages must be the shop's visible stages.
+        var stages = await ProductionStageCatalogue.LoadAsync(_db, ct);
+        var stageError = vm.Items.SelectMany(i => i.StageAssignments ?? new())
+            .Select(a => stages.CheckUsable(a.Stage)).FirstOrDefault(e => e != null);
+        if (stageError != null) return ApiResponse<OrderDetailViewModel>.Fail(stageError);
+
         var subTotal = vm.Items.Sum(i => OrderMath.LineTotal(i.Price, i.Qty, i.FabricCharge));
         var discountError = OrderMath.ValidateDiscount(subTotal, vm.Discount);
         if (discountError != null) return ApiResponse<OrderDetailViewModel>.Fail(discountError);
@@ -233,7 +239,7 @@ public class OrderService : IOrderService
             foreach (var asgn in itemVm.StageAssignments ?? new())
             {
                 if (item.StageAssignments.Any(a => a.Stage == asgn.Stage))
-                    return ApiResponse<OrderDetailViewModel>.Fail($"Stage {asgn.Stage} is planned twice for the same item.");
+                    return ApiResponse<OrderDetailViewModel>.Fail($"{stages.NameOf(asgn.Stage)} is planned twice for the same item.");
                 item.StageAssignments.Add(new OrderItemStageAssignment
                 {
                     Id                = Guid.NewGuid(),
@@ -335,6 +341,7 @@ public class OrderService : IOrderService
         if (trialRequired && !vm.TrialDate.HasValue)
             return ApiResponse<OrderDetailViewModel>.Fail("Pick a trial date, or turn the trial off.");
 
+        var stages = await ProductionStageCatalogue.LoadAsync(_db, ct);
         var create = new CreateOrderViewModel
         {
             CustomerId    = original.CustomerId,
@@ -369,7 +376,7 @@ public class OrderService : IOrderService
                                              : JsonSerializer.Deserialize<Dictionary<string, string>>(item.AttributesJson),
                 Price                  = item.Price,
                 Qty                    = item.Qty,
-                StageAssignments       = item.StageAssignments.Select(a => new CreateOrderItemStageAssignmentViewModel
+                StageAssignments       = item.StageAssignments.Where(a => stages.CheckUsable(a.Stage) == null).Select(a => new CreateOrderItemStageAssignmentViewModel
                 {
                     Stage = a.Stage, AssignedKarigarId = a.AssignedKarigarId, EstimatedDays = a.EstimatedDays
                 }).ToList()

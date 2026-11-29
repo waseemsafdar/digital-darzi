@@ -214,8 +214,11 @@ public class OrderWorkflowService : IOrderWorkflowService
             return ApiResponse<object>.NotFound("Assigned karigar not found.");
 
         var item = order.Items.First(i => i.Id == vm.OrderItemId);
-        var price = vm.StagePrice ?? await _ledger.ResolveStagePriceAsync(vm.AssignedKarigarId, item.GarmentType, vm.Stage, item.Qty, ct);
         var existing = item.StageAssignments.FirstOrDefault(a => a.Stage == vm.Stage);
+        // A new assignment needs a visible stage; re-assigning an existing one keeps working after the stage is hidden.
+        var stages = await ProductionStageCatalogue.LoadAsync(_db, ct);
+        if (stages.CheckUsable(vm.Stage, allowHidden: existing != null) is { } stageError) return ApiResponse<object>.Fail(stageError);
+        var price = vm.StagePrice ?? await _ledger.ResolveStagePriceAsync(vm.AssignedKarigarId, item.GarmentType, vm.Stage, item.Qty, ct);
 
         if (existing != null)
         {
@@ -223,7 +226,7 @@ public class OrderWorkflowService : IOrderWorkflowService
             existing.AssignedKarigarId = vm.AssignedKarigarId;
             existing.StagePrice        = price;
             existing.EstimatedDays     = vm.EstimatedDays;
-            if (previous != vm.AssignedKarigarId) _core.RecordReassignment(order, item.Id, previous, vm.AssignedKarigarId, vm.Stage);
+            if (previous != vm.AssignedKarigarId) _core.RecordReassignment(order, item.Id, previous, vm.AssignedKarigarId, vm.Stage, stages.NameOf(vm.Stage));
             await _db.SaveChangesAsync(ct);
             return ApiResponse<object>.Ok(null, "Stage assignment updated.");
         }
@@ -236,7 +239,7 @@ public class OrderWorkflowService : IOrderWorkflowService
             StagePrice        = price,
             EstimatedDays     = vm.EstimatedDays
         });
-        _core.RecordReassignment(order, item.Id, null, vm.AssignedKarigarId, vm.Stage);
+        _core.RecordReassignment(order, item.Id, null, vm.AssignedKarigarId, vm.Stage, stages.NameOf(vm.Stage));
         await _db.SaveChangesAsync(ct);
         return ApiResponse<object>.Ok(null, "Stage assigned.");
     }
@@ -255,8 +258,9 @@ public class OrderWorkflowService : IOrderWorkflowService
         if (item.StageLogs.Any(l => l.Stage == vm.Stage))
             return ApiResponse<object>.Fail("Work on this stage has already started. Assign it to someone else instead.");
 
+        var stages = await ProductionStageCatalogue.LoadAsync(_db, ct);
         _db.OrderItemStageAssignments.Remove(assignment);
-        _core.RecordReassignment(order, item.Id, assignment.AssignedKarigarId, null, vm.Stage);
+        _core.RecordReassignment(order, item.Id, assignment.AssignedKarigarId, null, vm.Stage, stages.NameOf(vm.Stage));
         await _db.SaveChangesAsync(ct);
         return ApiResponse<object>.Ok(null, "Stage unassigned.");
     }
@@ -270,15 +274,20 @@ public class OrderWorkflowService : IOrderWorkflowService
         if (item.Status is OrderItemStatus.Cancelled or OrderItemStatus.Delivered)
             return ApiResponse<object>.Fail($"This item is {item.Status}.");
 
-        var (karigarId, error) = await ResolveWorkerAsync(item, vm.Stage, vm.KarigarId, ct);
+        // Work on a hidden stage that was already planned still goes ahead; an unknown code does not.
+        var stages = await ProductionStageCatalogue.LoadAsync(_db, ct);
+        if (stages.CheckUsable(vm.Stage, allowHidden: true) is { } stageError) return ApiResponse<object>.Fail(stageError);
+        var stageName = stages.NameOf(vm.Stage);
+
+        var (karigarId, error) = await ResolveWorkerAsync(item, vm.Stage, stageName, vm.KarigarId, ct);
         if (error != null) return error.As<object>();
 
         var logs = item.StageLogs.Where(l => l.Stage == vm.Stage).OrderBy(l => l.CreatedOn).ToList();
         if (logs.Any(l => l.Status == StageLogStatus.InProgress && !l.CompletedAt.HasValue))
-            return ApiResponse<object>.Conflict($"{vm.Stage} is already in progress for this item.");
+            return ApiResponse<object>.Conflict($"{stageName} is already in progress for this item.");
         var latest = logs.LastOrDefault();
         if (latest?.Status == StageLogStatus.Completed)
-            return ApiResponse<object>.Fail($"{vm.Stage} is already completed for this item.");
+            return ApiResponse<object>.Fail($"{stageName} is already completed for this item.");
 
         var log = new OrderItemStageLog
         {
@@ -292,8 +301,9 @@ public class OrderWorkflowService : IOrderWorkflowService
         _db.OrderItemStageLogs.Add(log);
         item.Status = OrderItemStatus.InProgress;
 
-        if (OrderStateMachine.ShouldAutoAdvance(order.Status, vm.Stage, out var target))
-            await _core.TransitionAsync(order, target, $"Automatic: {vm.Stage} started.", manualOverride: false, ct, item.Id);
+        // A shop's own stage moves the order like the built-in stage it works like (its phase).
+        if (stages.PhaseOf(vm.Stage) is { } phase && OrderStateMachine.ShouldAutoAdvance(order.Status, phase, out var target))
+            await _core.TransitionAsync(order, target, $"Automatic: {stageName} started.", manualOverride: false, ct, item.Id);
 
         await _db.SaveChangesAsync(ct);
         return ApiResponse<object>.Ok(null, "Stage log recorded.");
@@ -305,6 +315,9 @@ public class OrderWorkflowService : IOrderWorkflowService
         if (order == null) return ApiResponse<object>.NotFound("Order item not found.");
         if (OrderStateMachine.IsTerminal(order.Status)) return ApiResponse<object>.Fail($"The order is {order.Status}.");
         var item = order.Items.First(i => i.Id == vm.OrderItemId);
+        var stages = await ProductionStageCatalogue.LoadAsync(_db, ct);
+        if (stages.CheckUsable(vm.Stage, allowHidden: true) is { } stageError) return ApiResponse<object>.Fail(stageError);
+        var stageName = stages.NameOf(vm.Stage);
 
         var logs = item.StageLogs.Where(l => l.Stage == vm.Stage).OrderBy(l => l.CreatedOn).ToList();
         var log = logs.LastOrDefault(l => l.Status == StageLogStatus.InProgress && !l.CompletedAt.HasValue);
@@ -312,10 +325,10 @@ public class OrderWorkflowService : IOrderWorkflowService
         if (log == null)
         {
             if (logs.LastOrDefault()?.Status == StageLogStatus.Completed)
-                return ApiResponse<object>.Fail($"{vm.Stage} is already completed for this item.");
+                return ApiResponse<object>.Fail($"{stageName} is already completed for this item.");
 
             // Small shops often skip "start": complete directly, attributed to the assignee or the caller.
-            var (karigarId, error) = await ResolveWorkerAsync(item, vm.Stage, Guid.Empty, ct);
+            var (karigarId, error) = await ResolveWorkerAsync(item, vm.Stage, stageName, Guid.Empty, ct);
             if (error != null) return error.As<object>();
             var previous = logs.LastOrDefault();
             log = new OrderItemStageLog
@@ -364,9 +377,11 @@ public class OrderWorkflowService : IOrderWorkflowService
         if (OrderStateMachine.IsTerminal(order.Status)) return ApiResponse<object>.Fail($"The order is {order.Status}.");
         var item = order.Items.First(i => i.Id == vm.OrderItemId);
 
+        var stages = await ProductionStageCatalogue.LoadAsync(_db, ct);
+        var stageName = stages.NameOf(vm.Stage);
         var log = item.StageLogs.Where(l => l.Stage == vm.Stage).OrderBy(l => l.CreatedOn).LastOrDefault();
         if (log == null || log.Status != StageLogStatus.Completed)
-            return ApiResponse<object>.Fail($"There is no completed {vm.Stage} work to reject on this item.");
+            return ApiResponse<object>.Fail($"There is no completed {stageName} work to reject on this item.");
 
         log.Status = StageLogStatus.ReworkRequired;
         log.ReworkReason = vm.Reason;
@@ -376,7 +391,8 @@ public class OrderWorkflowService : IOrderWorkflowService
 
         if (order.Status is OrderStatus.ReadyToDeliver or OrderStatus.TrialReady or OrderStatus.TrialDone or OrderStatus.Finishing)
         {
-            var back = OrderStateMachine.StatusForStage(vm.Stage);
+            // Back to the status of the stage's phase; an unknown stage leaves the status alone.
+            var back = stages.PhaseOf(vm.Stage) is { } phase ? OrderStateMachine.StatusForStage(phase) : order.Status;
             if (back != order.Status)
                 await _core.TransitionAsync(order, back, $"Quality check: {vm.Reason}", manualOverride: false, ct, item.Id);
         }
@@ -507,7 +523,7 @@ public class OrderWorkflowService : IOrderWorkflowService
     /// else the stage's assignee). Anyone else may only log their own work, and not on a stage
     /// assigned to someone else.
     /// </summary>
-    private async Task<(Guid KarigarId, ApiResponse<object>? Error)> ResolveWorkerAsync(OrderItem item, ProductionStage stage, Guid requested, CancellationToken ct)
+    private async Task<(Guid KarigarId, ApiResponse<object>? Error)> ResolveWorkerAsync(OrderItem item, ProductionStage stage, string stageName, Guid requested, CancellationToken ct)
     {
         var assignee = item.StageAssignments.FirstOrDefault(a => a.Stage == stage)?.AssignedKarigarId;
 
@@ -517,13 +533,13 @@ public class OrderWorkflowService : IOrderWorkflowService
             if (requested != Guid.Empty && requested != self)
                 return (Guid.Empty, ApiResponse<object>.Forbidden("You can only record your own work."));
             if (assignee.HasValue && assignee != self)
-                return (Guid.Empty, ApiResponse<object>.Forbidden($"{stage} on this item is assigned to another karigar."));
+                return (Guid.Empty, ApiResponse<object>.Forbidden($"{stageName} on this item is assigned to another karigar."));
             return (self, null);
         }
 
         var karigarId = requested != Guid.Empty ? requested : assignee ?? Guid.Empty;
         if (karigarId == Guid.Empty)
-            return (Guid.Empty, ApiResponse<object>.Fail($"Choose the karigar for {stage}: the stage has no assignee."));
+            return (Guid.Empty, ApiResponse<object>.Fail($"Choose the karigar for {stageName}: the stage has no assignee."));
         if (!await KarigarExistsAsync(karigarId, ct))
             return (Guid.Empty, ApiResponse<object>.NotFound("Karigar not found."));
         return (karigarId, null);

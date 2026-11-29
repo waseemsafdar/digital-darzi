@@ -165,6 +165,8 @@ public class BranchComparisonViewModel
 public class StageQueueCountViewModel
 {
     public ProductionStage Stage { get; set; }
+    /// <summary>The shop's name for the stage.</summary>
+    public string StageName { get; set; } = string.Empty;
     public int Pending { get; set; }
     public int InProgress { get; set; }
     public int Completed { get; set; }

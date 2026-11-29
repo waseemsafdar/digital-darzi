@@ -440,9 +440,17 @@ public class ReportingService : IReportingService
             .Select(g => new { g.Key.Stage, g.Key.Status, Count = g.Count() })
             .ToListAsync(ct);
 
-        return Enum.GetValues<ProductionStage>().Select(stage => new StageQueueCountViewModel
+        // The shop's visible stages in its order, plus any hidden or unknown stage that still has work.
+        var catalogue = await ProductionStageCatalogue.LoadAsync(_db, ct);
+        var withWork = pending.Select(p => p.Stage).Concat(byStatus.Select(s => s.Stage)).ToHashSet();
+        var stages = catalogue.All.Where(t => !t.IsHidden || withWork.Contains((ProductionStage)t.Code))
+            .Select(t => (ProductionStage)t.Code).ToList();
+        stages.AddRange(withWork.Where(s => !catalogue.Exists(s)).OrderBy(s => (int)s));
+
+        return stages.Select(stage => new StageQueueCountViewModel
         {
             Stage      = stage,
+            StageName  = catalogue.NameOf(stage),
             Pending    = pending.FirstOrDefault(p => p.Stage == stage)?.Count ?? 0,
             InProgress = byStatus.Where(s => s.Stage == stage && s.Status == StageLogStatus.InProgress).Sum(s => s.Count),
             Completed  = byStatus.Where(s => s.Stage == stage && s.Status == StageLogStatus.Completed).Sum(s => s.Count)

@@ -64,6 +64,7 @@ public class ApplicationDbContext : IdentityDbContext<ApplicationUser, Microsoft
     public DbSet<GarmentAttribute> GarmentAttributes => Set<GarmentAttribute>();
     public DbSet<KarigarRate> KarigarRates => Set<KarigarRate>();
     public DbSet<GarmentTypeOption> GarmentTypeOptions => Set<GarmentTypeOption>();
+    public DbSet<ProductionStageOption> ProductionStageOptions => Set<ProductionStageOption>();
     public DbSet<KarigarLedgerEntry> KarigarLedgerEntries => Set<KarigarLedgerEntry>();
     public DbSet<NotificationTemplate> NotificationTemplates => Set<NotificationTemplate>();
     public DbSet<NotificationMessage> NotificationMessages => Set<NotificationMessage>();
@@ -125,6 +126,7 @@ public class ApplicationDbContext : IdentityDbContext<ApplicationUser, Microsoft
         BranchFilter<GarmentAttribute>(builder);
         BranchFilter<KarigarRate>(builder);
         BranchFilter<GarmentTypeOption>(builder);
+        BranchFilter<ProductionStageOption>(builder);
         BranchFilter<KarigarLedgerEntry>(builder);
         BranchFilter<NotificationTemplate>(builder);
         BranchFilter<NotificationMessage>(builder);
@@ -211,6 +213,8 @@ public class ApplicationDbContext : IdentityDbContext<ApplicationUser, Microsoft
         // One row per code per branch, deleted or not: a deleted custom code is never reused.
         builder.Entity<GarmentTypeOption>().HasIndex(e => new { e.TenantId, e.BranchId, e.Code }).IsUnique();
         builder.Entity<GarmentTypeOption>().Property(e => e.Name).HasMaxLength(60);
+        builder.Entity<ProductionStageOption>().HasIndex(e => new { e.TenantId, e.BranchId, e.Code }).IsUnique();
+        builder.Entity<ProductionStageOption>().Property(e => e.Name).HasMaxLength(60);
         builder.Entity<KarigarRate>().HasIndex(e => new { e.TenantId, e.BranchId, e.KarigarId, e.GarmentType, e.Stage }).IsUnique()
             .AreNullsDistinct(false);
         builder.Entity<KarigarLedgerEntry>().HasIndex(e => new { e.TenantId, e.BranchId, e.KarigarId, e.EntryDate });
@@ -325,7 +329,7 @@ public class ApplicationDbContext : IdentityDbContext<ApplicationUser, Microsoft
         typeof(OrderItemStageAssignment), typeof(MeasurementProfile), typeof(Customer),
         typeof(Domain.Entities.User), typeof(ShopExpense), typeof(StaffSalary), typeof(Shop),
         typeof(KarigarLedgerEntry), typeof(KarigarRate), typeof(InventoryMovement),
-        typeof(CashSession), typeof(SalaryAdvance), typeof(GarmentTypeOption)
+        typeof(CashSession), typeof(SalaryAdvance), typeof(GarmentTypeOption), typeof(ProductionStageOption)
     };
 
     /// <summary>Columns never written to the audit trail (noise or secrets).</summary>

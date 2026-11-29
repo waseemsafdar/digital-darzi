@@ -214,8 +214,10 @@ public sealed class WorkBoardService : IWorkBoardService
     }
 
     /// <summary>
-    /// Columns for one stage across active orders: Unassigned (planned without a karigar),
-    /// Assigned (not started), In progress, Rework, and Completed in the last 7 days.
+    /// Columns for one stage across active orders: Unassigned, Assigned (not started), In progress,
+    /// Rework, and Completed in the last 7 days. Unassigned also holds garments still in production
+    /// that nobody was given this stage for, so a shop that never assigns still sees its work; and
+    /// work logged without an assignment (someone just did it) lands in the column its log says.
     /// </summary>
     public async Task<ApiResponse<WorkBoardViewModel>> GetBoardAsync(ProductionStage stage, int perColumn, CancellationToken ct = default)
     {
@@ -223,29 +225,40 @@ public sealed class WorkBoardService : IWorkBoardService
         var today = await _calendar.TodayAsync(ct);
         var recent = _calendar.UtcNow.AddDays(-7);
 
-        var rows = await _db.OrderItemStageAssignments.AsNoTracking()
-            .Where(a => a.Stage == stage && !a.OrderItem.IsDeleted
-                && a.OrderItem.Status != OrderItemStatus.Cancelled && a.OrderItem.Status != OrderItemStatus.Delivered
-                && a.OrderItem.Order.Status != OrderStatus.Cancelled && a.OrderItem.Order.Status != OrderStatus.Delivered)
-            .Select(a => new BoardRow
+        var rows = await _db.OrderItems.AsNoTracking()
+            .Where(i => !i.IsDeleted
+                && i.Status != OrderItemStatus.Cancelled && i.Status != OrderItemStatus.Delivered
+                && i.Order.Status != OrderStatus.Cancelled && i.Order.Status != OrderStatus.Delivered
+                && (i.StageAssignments.Any(a => a.Stage == stage)
+                    || i.StageLogs.Any(l => l.Stage == stage)
+                    // Never planned for this stage: listed as unassigned while the garment is still being made.
+                    || ((i.Status == OrderItemStatus.Pending || i.Status == OrderItemStatus.InProgress)
+                        && InProduction.Contains(i.Order.Status))))
+            .Select(i => new BoardRow
             {
-                OrderItemId       = a.OrderItemId,
-                AssignedKarigarId = a.AssignedKarigarId,
-                KarigarName       = a.AssignedKarigar != null ? a.AssignedKarigar.Name : null,
-                OrderId           = a.OrderItem.OrderId,
-                OrderNumber       = a.OrderItem.Order.OrderNumber,
-                CustomerName      = a.OrderItem.Order.Customer.Name,
-                GarmentType       = a.OrderItem.GarmentType,
-                Qty               = a.OrderItem.Qty,
-                Priority          = a.OrderItem.Order.Priority,
-                DeliveryDate      = a.OrderItem.Order.DeliveryDate,
-                Latest            = a.OrderItem.StageLogs.Where(l => l.Stage == stage).OrderByDescending(l => l.CreatedOn)
-                    .Select(l => new BoardLog { Status = l.Status, CreatedOn = l.CreatedOn, CompletedAt = l.CompletedAt, ReworkReason = l.ReworkReason })
+                OrderItemId       = i.Id,
+                AssignedKarigarId = i.StageAssignments.Where(a => a.Stage == stage).Select(a => a.AssignedKarigarId).FirstOrDefault(),
+                KarigarName       = i.StageAssignments.Where(a => a.Stage == stage).Select(a => a.AssignedKarigar != null ? a.AssignedKarigar.Name : null).FirstOrDefault(),
+                OrderId           = i.OrderId,
+                OrderNumber       = i.Order.OrderNumber,
+                CustomerName      = i.Order.Customer.Name,
+                GarmentType       = i.GarmentType,
+                Qty               = i.Qty,
+                Priority          = i.Order.Priority,
+                DeliveryDate      = i.Order.DeliveryDate,
+                Latest            = i.StageLogs.Where(l => l.Stage == stage).OrderByDescending(l => l.CreatedOn)
+                    .Select(l => new BoardLog { Status = l.Status, CreatedOn = l.CreatedOn, CompletedAt = l.CompletedAt, ReworkReason = l.ReworkReason, KarigarId = l.KarigarId })
                     .FirstOrDefault()
             })
             .OrderBy(r => r.DeliveryDate)
             .Take(2000)
             .ToListAsync(ct);
+
+        // Work nobody was assigned shows whoever logged it. Looked up separately so a removed user never hides a log.
+        var loggerIds = rows.Where(r => r.AssignedKarigarId == null && r.Latest != null).Select(r => r.Latest!.KarigarId).Distinct().ToList();
+        var loggerNames = loggerIds.Count == 0
+            ? new Dictionary<Guid, string>()
+            : await _db.AppUsers.AsNoTracking().Where(u => loggerIds.Contains(u.Id)).ToDictionaryAsync(u => u.Id, u => u.Name, ct);
 
         var board = new WorkBoardViewModel { Stage = stage };
         foreach (var r in rows)
@@ -263,12 +276,19 @@ public sealed class WorkBoardService : IWorkBoardService
                 OrderId = r.OrderId, OrderItemId = r.OrderItemId, OrderNumber = r.OrderNumber, CustomerName = r.CustomerName,
                 GarmentType = r.GarmentType, Qty = r.Qty, Priority = r.Priority, DeliveryDate = r.DeliveryDate,
                 IsLate = r.DeliveryDate < today, DueToday = r.DeliveryDate == today,
-                KarigarId = r.AssignedKarigarId, KarigarName = r.KarigarName,
+                KarigarId = r.AssignedKarigarId ?? r.Latest?.KarigarId,
+                KarigarName = r.KarigarName ?? (r.Latest != null ? loggerNames.GetValueOrDefault(r.Latest.KarigarId) : null),
                 StartedAt = r.Latest?.CreatedOn, CompletedAt = r.Latest?.CompletedAt, ReworkReason = r.Latest?.ReworkReason
             });
         }
         return ApiResponse<WorkBoardViewModel>.Ok(board);
     }
+
+    /// <summary>Order statuses in which a garment is still being made (before trial or pickup).</summary>
+    private static readonly OrderStatus[] InProduction =
+    {
+        OrderStatus.Pending, OrderStatus.Received, OrderStatus.Cutting, OrderStatus.Stitching, OrderStatus.Embroidery, OrderStatus.Finishing
+    };
 
     private sealed class BoardRow
     {
@@ -291,5 +311,6 @@ public sealed class WorkBoardService : IWorkBoardService
         public DateTime CreatedOn { get; init; }
         public DateTime? CompletedAt { get; init; }
         public string? ReworkReason { get; init; }
+        public Guid KarigarId { get; init; }
     }
 }

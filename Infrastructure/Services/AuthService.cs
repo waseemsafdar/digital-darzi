@@ -235,6 +235,9 @@ public class AuthService : IAuthService
     {
         var domainUser = await _db.AppUsers.IgnoreQueryFilters().FirstOrDefaultAsync(u => u.Id == userId, ct);
         if (domainUser?.Passcode == null) return ApiResponse<object>.NotFound("User not found or not a PIN user.");
+        // New PINs are 5 digits; sign-in still accepts older 4-digit PINs until they are changed.
+        if (newPin is not { Length: 5 } || !newPin.All(char.IsAsciiDigit))
+            return ApiResponse<object>.Fail("PIN must be 5 digits.");
         if (!BCrypt.Net.BCrypt.Verify(current, domainUser.Passcode))
             return ApiResponse<object>.Fail("Current PIN is incorrect.");
         domainUser.Passcode = BCrypt.Net.BCrypt.HashPassword(newPin);
